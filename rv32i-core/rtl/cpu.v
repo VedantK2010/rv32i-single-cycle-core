@@ -14,6 +14,8 @@ module cpu (
     // Control Signals
     wire       RegWrite, ALUSrc, MemWrite, Branch, Jump, Zero, PCSrc;
     wire       BranchTaken; // from branch_comp: 1 = branch condition is true
+    wire       JumpReg;     // 1 = JALR (jump target = rs1 + imm, from the ALU)
+    wire [1:0] ALUSrcA;     // ALU input A select: 00 = rs1, 01 = PC, 10 = zero
     wire [1:0] ResultSrc;
     wire [2:0] ImmSrc;
     wire [3:0] ALUControl;
@@ -21,7 +23,8 @@ module cpu (
     // Data Wires
     wire [31:0] ImmExt;
     wire [31:0] RD1, RD2;
-    wire [31:0] SrcB;
+    wire [31:0] SrcA, SrcB;
+    wire [31:0] NextTarget;
     wire [31:0] ALUResult;
     wire [31:0] ReadData;
     wire [31:0] Result;
@@ -32,8 +35,14 @@ module cpu (
     
     // PC Logic Adders
     assign PCPlus4 = PC + 32'd4;
-    assign PCTarget = PC + ImmExt; // Branch/Jump target address
-    
+    assign PCTarget = PC + ImmExt; // Branch/JAL target address
+
+    // Where to go when we jump:
+    //   branches and JAL -> PC + imm
+    //   JALR             -> rs1 + imm (computed by the ALU), with bit 0 forced to 0
+    //                       (the RISC-V spec says JALR always clears the lowest bit)
+    assign NextTarget = JumpReg ? {ALUResult[31:1], 1'b0} : PCTarget;
+
     // PCSrc determines if we step forward by 4, or jump!
     // Jump: always. Branch: only if the branch comparator says the condition is true.
     assign PCSrc = Jump | (Branch & BranchTaken);
@@ -42,7 +51,7 @@ module cpu (
         .clk(clk),
         .rst(rst),
         .pc_src(PCSrc),
-        .target_addr(PCTarget),
+        .target_addr(NextTarget),
         .pc_out(PC)
     );
 
@@ -66,6 +75,8 @@ module cpu (
         .ResultSrc(ResultSrc),
         .Branch(Branch),
         .Jump(Jump),
+        .JumpReg(JumpReg),
+        .ALUSrcA(ALUSrcA),
         .ALUControl(ALUControl)
     );
 
@@ -91,11 +102,17 @@ module cpu (
     // 4. EXECUTE STAGE
     // ==========================================
     
+    // ALUSrcA Multiplexer (MUX): what goes into ALU input A?
+    //   00 = rs1 (normal), 01 = PC (AUIPC: PC + imm), 10 = zero (LUI: 0 + imm)
+    assign SrcA = (ALUSrcA == 2'b01) ? PC    :
+                  (ALUSrcA == 2'b10) ? 32'd0 :
+                                       RD1;
+
     // ALUSrc Multiplexer (MUX): 0 = Read from Register, 1 = Read Immediate
     assign SrcB = ALUSrc ? ImmExt : RD2;
 
     alu alu_inst (
-        .a(RD1),
+        .a(SrcA),
         .b(SrcB),
         .alu_ctrl(ALUControl),
         .result(ALUResult),

@@ -11,7 +11,9 @@ module control_unit (
     output reg [1:0]  ResultSrc, // 00 = ALU Result, 01 = Data Memory, 10 = PC+4
     output reg        Branch,    // 1 = Conditional Branch instruction
     output reg        Jump,      // 1 = Unconditional Jump instruction
-    
+    output reg        JumpReg,   // 1 = JALR: jump target comes from the ALU (rs1 + imm), not PC + imm
+    output reg [1:0]  ALUSrcA,   // ALU input A: 00 = rs1, 01 = PC (AUIPC), 10 = zero (LUI)
+
     // ALU Control Signal
     output reg [3:0]  ALUControl // 4-bit code telling the ALU what math to do
 );
@@ -29,6 +31,8 @@ module control_unit (
         ResultSrc = 2'b00;
         Branch    = 0;
         Jump      = 0;
+        JumpReg   = 0;
+        ALUSrcA   = 2'b00;
         ALUOp     = 2'b00;
 
         case (opcode)
@@ -71,6 +75,32 @@ module control_unit (
                 ImmSrc    = 3'b011; // Extract J-Type immediate
                 Jump      = 1;      // Alert the PC logic
                 ResultSrc = 2'b10;  // Save (PC + 4) into the return register!
+            end
+
+            7'b1100111: begin // JALR (Jump and Link Register): used for function return
+                RegWrite  = 1;
+                ImmSrc    = 3'b000; // I-Type immediate (offset)
+                ALUSrc    = 1;      // ALU computes rs1 + offset = jump target
+                ALUOp     = 2'b00;  // ADD
+                Jump      = 1;      // always jumps
+                JumpReg   = 1;      // ...to the ALU's answer, not to PC + imm
+                ResultSrc = 2'b10;  // rd = PC + 4 (the return address)
+            end
+
+            7'b0110111: begin // LUI (Load Upper Immediate): rd = imm << 12
+                RegWrite = 1;
+                ImmSrc   = 3'b100;  // U-Type immediate (already shifted by 12)
+                ALUSrcA  = 2'b10;   // ALU input A = 0
+                ALUSrc   = 1;       // ALU input B = immediate
+                ALUOp    = 2'b00;   // 0 + imm
+            end
+
+            7'b0010111: begin // AUIPC (Add Upper Immediate to PC): rd = PC + (imm << 12)
+                RegWrite = 1;
+                ImmSrc   = 3'b100;  // U-Type immediate
+                ALUSrcA  = 2'b01;   // ALU input A = PC
+                ALUSrc   = 1;       // ALU input B = immediate
+                ALUOp    = 2'b00;   // PC + imm
             end
         endcase
     end
