@@ -13,6 +13,7 @@ module cpu (
     
     // Control Signals
     wire       RegWrite, ALUSrc, MemWrite, Branch, Jump, Zero, PCSrc;
+    wire       BranchTaken; // from branch_comp: 1 = branch condition is true
     wire [1:0] ResultSrc;
     wire [2:0] ImmSrc;
     wire [3:0] ALUControl;
@@ -34,7 +35,8 @@ module cpu (
     assign PCTarget = PC + ImmExt; // Branch/Jump target address
     
     // PCSrc determines if we step forward by 4, or jump!
-    assign PCSrc = Jump | (Branch & Zero);
+    // Jump: always. Branch: only if the branch comparator says the condition is true.
+    assign PCSrc = Jump | (Branch & BranchTaken);
     
     pc pc_inst (
         .clk(clk),
@@ -97,7 +99,16 @@ module cpu (
         .b(SrcB),
         .alu_ctrl(ALUControl),
         .result(ALUResult),
-        .zero(Zero)
+        .zero(Zero)          // no longer used for branches (see branch_comp)
+    );
+
+    // Branch comparator: compares rs1 and rs2 directly. funct3 picks
+    // BEQ / BNE / BLT / BGE / BLTU / BGEU.
+    branch_comp bcmp (
+        .a(RD1),
+        .b(RD2),
+        .funct3(Instr[14:12]),
+        .taken(BranchTaken)
     );
 
     // ==========================================

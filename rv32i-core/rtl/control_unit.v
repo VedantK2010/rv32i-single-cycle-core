@@ -60,10 +60,10 @@ module control_unit (
                 ALUOp    = 2'b00;  // Force ALU to ADD
             end
             
-            7'b1100011: begin // BEQ (Branch if Equal)
+            7'b1100011: begin // Branches: BEQ, BNE, BLT, BGE, BLTU, BGEU
                 ImmSrc = 3'b010; // Extract B-Type immediate
-                Branch = 1;      // Alert the PC logic
-                ALUOp  = 2'b01;  // Force ALU to SUBTRACT
+                Branch = 1;      // Alert the PC logic; branch_comp decides taken/not taken
+                ALUOp  = 2'b01;  // ALU subtracts (result unused; kept so tb_control_unit still holds)
             end
             
             7'b1101111: begin // JAL (Jump and Link)

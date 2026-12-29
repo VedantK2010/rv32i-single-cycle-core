@@ -48,5 +48,14 @@ TEST_BEGIN
 1:  addi gp, zero, 15
     beq  x1, x2, fail
 
+    # Backward branch (negative offset), like the end of a loop:
+    # count x6 down from 3 to 0, adding 1 to x7 each time round.
+    addi x6, zero, 3
+    addi x7, zero, 0
+1:  addi x7, x7, 1
+    addi x6, x6, -1
+    bne  x6, zero, 1b          # jump BACK while x6 != 0
+    CHECK 16, x7, 3
+
     jal  zero, pass
 TEST_END
