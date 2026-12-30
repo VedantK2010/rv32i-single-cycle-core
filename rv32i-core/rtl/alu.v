@@ -25,8 +25,18 @@ module alu (
             
             // Shifts (Shifts a by the bottom 5 bits of b)
             4'b0110: result = a << b[4:0];               // SLL (Shift Left Logical)
-            4'b0111: result = a >> b[4:0];               // SRL (Shift Right Logical)
-            
+            4'b0111: result = a >> b[4:0];               // SRL (Shift Right Logical): fills with 0s
+
+            // SRA (Shift Right Arithmetic): fills with copies of the sign bit,
+            // so negative numbers stay negative (-16 >> 1 = -8).
+            // ">>>" only copies the sign bit when its left side is signed,
+            // so $signed(a) is required here.
+            4'b1000: result = $signed(a) >>> b[4:0];
+
+            // SLTU (Set Less Than Unsigned): same as SLT, but the bits are read
+            // as a plain positive number, so 0xFFFFFFFF is the largest value, not -1.
+            4'b1001: result = (a < b) ? 32'd1 : 32'd0;
+
             default: result = 32'd0;                     // Default fallback
         endcase
     end

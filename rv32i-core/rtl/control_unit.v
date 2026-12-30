@@ -122,8 +122,19 @@ module control_unit (
                         else
                             ALUControl = 4'b0000; // ADD (or ADDI)
                     end
-                    3'b010: ALUControl = 4'b0101; // SLT
+                    3'b001: ALUControl = 4'b0110; // SLL / SLLI
+                    3'b010: ALUControl = 4'b0101; // SLT / SLTI
+                    3'b011: ALUControl = 4'b1001; // SLTU / SLTIU
                     3'b100: ALUControl = 4'b0100; // XOR
+                    3'b101: begin
+                        // SRL and SRA share funct3 101; bit 30 tells them apart.
+                        // This works for the immediate forms too (SRLI/SRAI),
+                        // because RISC-V puts the same bit 30 in their immediate field.
+                        if (funct7_b5)
+                            ALUControl = 4'b1000; // SRA / SRAI
+                        else
+                            ALUControl = 4'b0111; // SRL / SRLI
+                    end
                     3'b110: ALUControl = 4'b0011; // OR
                     3'b111: ALUControl = 4'b0010; // AND
                     default: ALUControl = 4'b0000;
