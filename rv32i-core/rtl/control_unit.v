@@ -49,7 +49,7 @@ module control_unit (
                 ALUOp    = 2'b10;
             end
             
-            7'b0000011: begin // LW (Load Word from Memory)
+            7'b0000011: begin // Loads: LB, LH, LW, LBU, LHU (size from funct3, see load_store_unit)
                 RegWrite  = 1;
                 ImmSrc    = 3'b000; // Extract I-Type immediate (offset)
                 ALUSrc    = 1;      // Send Immediate into ALU
@@ -57,7 +57,7 @@ module control_unit (
                 ALUOp     = 2'b00;  // Force ALU to ADD
             end
             
-            7'b0100011: begin // SW (Store Word to Memory)
+            7'b0100011: begin // Stores: SB, SH, SW (size from funct3, see load_store_unit)
                 ImmSrc   = 3'b001; // Extract S-Type immediate
                 ALUSrc   = 1;      // Send Immediate into ALU
                 MemWrite = 1;      // Turn on RAM Write Enable

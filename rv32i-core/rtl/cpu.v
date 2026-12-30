@@ -26,7 +26,10 @@ module cpu (
     wire [31:0] SrcA, SrcB;
     wire [31:0] NextTarget;
     wire [31:0] ALUResult;
-    wire [31:0] ReadData;
+    wire [31:0] MemRData;   // whole word read from data memory
+    wire [31:0] MemWData;   // store value moved into the right byte lane(s)
+    wire [3:0]  ByteEn;     // which bytes a store may change
+    wire [31:0] ReadData;   // load result: the byte/half/word, sign- or zero-extended
     wire [31:0] Result;
 
     // ==========================================
@@ -132,12 +135,25 @@ module cpu (
     // 5. MEMORY STAGE
     // ==========================================
     
+    // Load/store unit: handles byte (LB/LBU/SB) and half-word (LH/LHU/SH)
+    // accesses. funct3 says the size; address bits 1:0 say which byte(s).
+    load_store_unit lsu (
+        .funct3(Instr[14:12]),
+        .addr_lo(ALUResult[1:0]),
+        .store_data(RD2),
+        .mem_rdata(MemRData),
+        .byte_en(ByteEn),
+        .mem_wdata(MemWData),
+        .load_data(ReadData)
+    );
+
     data_mem dmem (
         .clk(clk),
         .we(MemWrite),
+        .be(ByteEn),
         .addr(ALUResult),
-        .wdata(RD2), // For stores, we write the raw second register
-        .rdata(ReadData)
+        .wdata(MemWData),
+        .rdata(MemRData)
     );
 
     // ==========================================

@@ -12,6 +12,7 @@ module tb_data_mem;
     data_mem uut (
         .clk(clk),
         .we(we),
+        .be(4'b1111),   // whole-word writes; byte writes are tested in tests/asm/loadstore.S
         .addr(addr),
         .wdata(wdata),
         .rdata(rdata)
