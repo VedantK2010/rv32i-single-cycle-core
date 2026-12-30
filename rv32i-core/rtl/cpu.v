@@ -1,6 +1,8 @@
 module cpu (
-    input wire clk,
-    input wire rst
+    input  wire clk,
+    input  wire rst,
+    output wire halt,      // 1 = stopped at an ECALL or EBREAK
+    output wire illegal    // 1 = stopped at an instruction it does not know
 );
 
     // ==========================================
@@ -16,6 +18,7 @@ module cpu (
     wire       BranchTaken; // from branch_comp: 1 = branch condition is true
     wire       JumpReg;     // 1 = JALR (jump target = rs1 + imm, from the ALU)
     wire [1:0] ALUSrcA;     // ALU input A select: 00 = rs1, 01 = PC, 10 = zero
+    wire       Stop;        // halt or illegal: keep the PC where it is
     wire [1:0] ResultSrc;
     wire [2:0] ImmSrc;
     wire [3:0] ALUControl;
@@ -44,11 +47,15 @@ module cpu (
     //   branches and JAL -> PC + imm
     //   JALR             -> rs1 + imm (computed by the ALU), with bit 0 forced to 0
     //                       (the RISC-V spec says JALR always clears the lowest bit)
-    assign NextTarget = JumpReg ? {ALUResult[31:1], 1'b0} : PCTarget;
+    //   ECALL / EBREAK / illegal -> the same PC: "jump to yourself", so the CPU
+    //                       sits on that instruction forever (it has stopped)
+    assign Stop       = halt | illegal;
+    assign NextTarget = Stop    ? PC :
+                        JumpReg ? {ALUResult[31:1], 1'b0} : PCTarget;
 
     // PCSrc determines if we step forward by 4, or jump!
     // Jump: always. Branch: only if the branch comparator says the condition is true.
-    assign PCSrc = Jump | (Branch & BranchTaken);
+    assign PCSrc = Stop | Jump | (Branch & BranchTaken);
     
     pc pc_inst (
         .clk(clk),
@@ -80,6 +87,8 @@ module cpu (
         .Jump(Jump),
         .JumpReg(JumpReg),
         .ALUSrcA(ALUSrcA),
+        .Halt(halt),
+        .Illegal(illegal),
         .ALUControl(ALUControl)
     );
 

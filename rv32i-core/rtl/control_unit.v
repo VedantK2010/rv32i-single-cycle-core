@@ -13,6 +13,8 @@ module control_unit (
     output reg        Jump,      // 1 = Unconditional Jump instruction
     output reg        JumpReg,   // 1 = JALR: jump target comes from the ALU (rs1 + imm), not PC + imm
     output reg [1:0]  ALUSrcA,   // ALU input A: 00 = rs1, 01 = PC (AUIPC), 10 = zero (LUI)
+    output reg        Halt,      // 1 = ECALL or EBREAK: stop the CPU here
+    output reg        Illegal,   // 1 = not an instruction this CPU knows: stop the CPU here
 
     // ALU Control Signal
     output reg [3:0]  ALUControl // 4-bit code telling the ALU what math to do
@@ -34,6 +36,8 @@ module control_unit (
         JumpReg   = 0;
         ALUSrcA   = 2'b00;
         ALUOp     = 2'b00;
+        Halt      = 0;
+        Illegal   = 0;
 
         case (opcode)
             7'b0110011: begin // R-Type (Math with two registers)
@@ -55,6 +59,9 @@ module control_unit (
                 ALUSrc    = 1;      // Send Immediate into ALU
                 ResultSrc = 2'b01;  // Take data from RAM, not ALU!
                 ALUOp     = 2'b00;  // Force ALU to ADD
+                // valid funct3: 000 LB, 001 LH, 010 LW, 100 LBU, 101 LHU
+                if (funct3 == 3'b011 || funct3 == 3'b110 || funct3 == 3'b111)
+                    Illegal = 1;
             end
             
             7'b0100011: begin // Stores: SB, SH, SW (size from funct3, see load_store_unit)
@@ -62,12 +69,18 @@ module control_unit (
                 ALUSrc   = 1;      // Send Immediate into ALU
                 MemWrite = 1;      // Turn on RAM Write Enable
                 ALUOp    = 2'b00;  // Force ALU to ADD
+                // valid funct3: 000 SB, 001 SH, 010 SW
+                if (funct3[2] || funct3 == 3'b011)
+                    Illegal = 1;
             end
             
             7'b1100011: begin // Branches: BEQ, BNE, BLT, BGE, BLTU, BGEU
                 ImmSrc = 3'b010; // Extract B-Type immediate
                 Branch = 1;      // Alert the PC logic; branch_comp decides taken/not taken
                 ALUOp  = 2'b01;  // ALU subtracts (result unused; kept so tb_control_unit still holds)
+                // funct3 010 and 011 are not branches
+                if (funct3 == 3'b010 || funct3 == 3'b011)
+                    Illegal = 1;
             end
             
             7'b1101111: begin // JAL (Jump and Link)
@@ -85,6 +98,8 @@ module control_unit (
                 Jump      = 1;      // always jumps
                 JumpReg   = 1;      // ...to the ALU's answer, not to PC + imm
                 ResultSrc = 2'b10;  // rd = PC + 4 (the return address)
+                if (funct3 != 3'b000)
+                    Illegal = 1;
             end
 
             7'b0110111: begin // LUI (Load Upper Immediate): rd = imm << 12
@@ -102,7 +117,36 @@ module control_unit (
                 ALUSrc   = 1;       // ALU input B = immediate
                 ALUOp    = 2'b00;   // PC + imm
             end
+
+            7'b0001111: begin // FENCE: orders memory accesses between cores/devices.
+                // This CPU has one core and finishes every access before the next
+                // instruction, so there is nothing to wait for: FENCE does nothing.
+                // funct3 001 is FENCE.I (an extension, Zifencei): not supported.
+                if (funct3 != 3'b000)
+                    Illegal = 1;
+            end
+
+            7'b1110011: begin // SYSTEM: ECALL (Environment Call), EBREAK (Environment Break)
+                // A full CPU would jump to the operating system / debugger here
+                // (a "trap"). This CPU has neither yet, so it simply stops.
+                // funct3 != 000 are the CSR instructions: not supported yet.
+                if (funct3 == 3'b000)
+                    Halt = 1;
+                else
+                    Illegal = 1;
+            end
+
+            default: Illegal = 1; // unknown opcode (this includes an all-zero word)
         endcase
+
+        // An illegal instruction must not change anything.
+        if (Illegal) begin
+            RegWrite = 0;
+            MemWrite = 0;
+            Branch   = 0;
+            Jump     = 0;
+            JumpReg  = 0;
+        end
     end
 
     // --- ALU DECODER ---

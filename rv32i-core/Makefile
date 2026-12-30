@@ -6,6 +6,9 @@
 #   make dump T=shift   print the disassembly (the instructions) of one test
 #   make clean          delete the build/ folder
 #
+# A test that should end by stopping at EBREAK or at an illegal instruction
+# says so with a line "# EXPECT: EBREAK" or "# EXPECT: ILLEGAL" in its .S file.
+#
 # Flow for one test:  tests/asm/X.S --gcc--> X.elf --objcopy--> X.bin --od--> X.hex
 #                     then: vvp sim.vvp +hex=X.hex  --> X.log (last line: "RESULT: ...")
 
@@ -59,13 +62,17 @@ $(BUILD)/%.hex: $(BUILD)/%.elf
 	od -An -v -t x4 -w4 $(BUILD)/$*.bin | tr -d ' ' > $@
 	$(OBJDUMP) -d $< > $(BUILD)/$*.dump
 
-# 4. Run the simulation and keep its output
-$(BUILD)/%.log: $(BUILD)/%.hex $(SIM)
-	@vvp -n $(SIM) +hex=$< > $@ 2>&1
+# 4. Run the simulation and keep its output.
+#    A test that is meant to stop at EBREAK or at an illegal instruction says so
+#    with a line "# EXPECT: EBREAK" (or ILLEGAL); that is passed as +expect=...
+expect = $(addprefix +expect=,$(shell sed -n 's/^# *EXPECT: *\([A-Z]*\).*/\1/p' tests/asm/$(1).S))
+
+$(BUILD)/%.log: $(BUILD)/%.hex $(SIM) tests/asm/%.S
+	@vvp -n $(SIM) +hex=$< $(call expect,$*) > $@ 2>&1
 
 wave: $(SIM) $(BUILD)/$(T).hex
 	$(if $(filter 1,$(words $(T))),,$(error wave needs exactly one test, e.g. make wave T=shift))
-	vvp -n $(SIM) +hex=$(BUILD)/$(T).hex +vcd=$(BUILD)/$(T).vcd
+	vvp -n $(SIM) +hex=$(BUILD)/$(T).hex $(call expect,$(T)) +vcd=$(BUILD)/$(T).vcd
 	gtkwave $(BUILD)/$(T).vcd &
 
 dump: $(BUILD)/$(T).hex

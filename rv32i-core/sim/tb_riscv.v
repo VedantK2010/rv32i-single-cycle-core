@@ -4,13 +4,19 @@
 //
 // Usage (the Makefile does this for you):
 //   vvp sim.vvp +hex=build/branch.hex [+vcd=build/branch.vcd] [+timeout=20000]
+//               [+expect=EBREAK|ILLEGAL]
 //
 // How it decides PASS or FAIL:
-//   The test program finishes by storing a word to the mailbox address
-//   0xFFFFFFFC. This testbench watches every store the CPU makes:
-//     stored value 1     -> PASS
-//     any other value    -> FAIL, value = number of the check that failed
-//   If no mailbox store happens within `timeout` clock cycles -> FAIL (TIMEOUT).
+//   1. Mailbox: the test program stores a word to address 0xFFFFFFFC.
+//        stored value 1     -> PASS
+//        any other value    -> FAIL, value = number of the check that failed
+//   2. ECALL (Environment Call): the CPU stops; the program's "exit code" is
+//      in register a0 (x10), like a C program's `return 0` from main:
+//        a0 = 0             -> PASS
+//        anything else      -> FAIL
+//   3. EBREAK (Environment Break) or an illegal instruction: the CPU stops.
+//        -> FAIL, unless the test said +expect=EBREAK / +expect=ILLEGAL
+//   4. None of these within `timeout` clock cycles -> FAIL (TIMEOUT).
 //   The last line printed always starts with "RESULT:" so scripts can read it.
 
 module tb_riscv;
@@ -29,6 +35,8 @@ module tb_riscv;
 
     reg [1023:0] hex_file;
     reg [1023:0] vcd_file;
+    reg [8*8-1:0] expect;   // "" (normal), "EBREAK" or "ILLEGAL"
+    reg [8*8-1:0] stop_why; // why the CPU stopped
     integer      timeout;
     integer      cycles;
 
@@ -39,6 +47,8 @@ module tb_riscv;
         end
         if (!$value$plusargs("timeout=%d", timeout))
             timeout = 10000;
+        if (!$value$plusargs("expect=%s", expect))
+            expect = "";
         if ($value$plusargs("vcd=%s", vcd_file)) begin
             $dumpfile(vcd_file);
             $dumpvars(0, tb_riscv);
@@ -63,6 +73,39 @@ module tb_riscv;
             else
                 $display("RESULT: FAIL at check %0d (PC=0x%08h, %0d cycles)",
                          uut.RD2, uut.PC, cycles);
+            $finish;
+        end
+    end
+
+    // Watch for the CPU stopping (ECALL, EBREAK or an illegal instruction).
+    // When it says "stop", wait 3 more cycles and check that it really stayed
+    // put (same PC, still stopped) before reporting.
+    reg [31:0] stop_pc;
+    integer    stop_cycle = -1;
+    always @(posedge clk) begin
+        if (!rst && stop_cycle < 0 && (uut.halt || uut.illegal)) begin
+            if (uut.illegal)          stop_why = "ILLEGAL";
+            else if (uut.Instr[20])   stop_why = "EBREAK";
+            else                      stop_why = "ECALL";
+            stop_pc    = uut.PC;
+            stop_cycle = cycles;
+        end
+        else if (stop_cycle >= 0 && cycles >= stop_cycle + 3) begin
+            if (uut.PC !== stop_pc || !(uut.halt || uut.illegal))
+                $display("RESULT: FAIL the CPU did not stay stopped at %0s (PC=0x%08h, now 0x%08h)",
+                         stop_why, stop_pc, uut.PC);
+            else if (stop_why == "ECALL" && expect == "") begin
+                if (uut.rf.regs[10] == 32'd0)
+                    $display("RESULT: PASS (ecall, exit code 0, %0d cycles)", stop_cycle);
+                else
+                    $display("RESULT: FAIL ecall with exit code %0d (PC=0x%08h, %0d cycles)",
+                             uut.rf.regs[10], uut.PC, stop_cycle);
+            end else if (stop_why == expect)
+                $display("RESULT: PASS (stopped at %0s as expected, PC=0x%08h, %0d cycles)",
+                         stop_why, uut.PC, stop_cycle);
+            else
+                $display("RESULT: FAIL stopped at %0s instruction 0x%08h (PC=0x%08h, %0d cycles)",
+                         stop_why, uut.Instr, uut.PC, stop_cycle);
             $finish;
         end
     end
