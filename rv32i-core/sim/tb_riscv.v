@@ -17,11 +17,15 @@
 //   3. EBREAK (Environment Break) or an illegal instruction: the CPU stops.
 //        -> FAIL, unless the test said +expect=EBREAK / +expect=ILLEGAL
 //   4. None of these within `timeout` clock cycles -> FAIL (TIMEOUT).
+//
+// Console: a byte stored to address 0xFFFFFFF8 is printed as a character,
+// so C programs can print text (see tests/c/demo.c).
 //   The last line printed always starts with "RESULT:" so scripts can read it.
 
 module tb_riscv;
 
     localparam [31:0] MAILBOX = 32'hFFFF_FFFC;
+    localparam [31:0] CONSOLE = 32'hFFFF_FFF8;
 
     reg clk = 1'b0;
     reg rst = 1'b1;
@@ -75,6 +79,12 @@ module tb_riscv;
                          uut.RD2, uut.PC, cycles);
             $finish;
         end
+    end
+
+    // Console: print each byte stored to CONSOLE.
+    always @(posedge clk) begin
+        if (!rst && uut.MemWrite && uut.ALUResult == CONSOLE)
+            $write("%c", uut.RD2[7:0]);
     end
 
     // Watch for the CPU stopping (ECALL, EBREAK or an illegal instruction).

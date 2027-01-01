@@ -1,12 +1,13 @@
 # Makefile for the RV32I single-cycle core
 #
-#   make test           build and run every test in tests/asm/, print a PASS/FAIL table
+#   make test           run our own assembly tests (tests/asm/), print a PASS/FAIL table
 #   make test T=shift   run only tests/asm/shift.S (T can also be a list: T="shift jump")
 #   make riscv-tests    run the official riscv-tests (rv32ui), print a PASS/FAIL table
 #   make riscv-tests RT="add lb"   run only some of them
-#   make check          both of the above
-#   make wave T=shift   run one test and open its waveform in GTKWave
-#   make dump T=shift   print the disassembly (the instructions) of one test
+#   make c-tests        compile the C programs in tests/c/ (at -O0 and -O2) and run them
+#   make check          all three of the above
+#   make wave T=shift   run one assembly test and open its waveform in GTKWave
+#   make dump T=shift   print the disassembly (the instructions) of one assembly test
 #   make clean          delete the build/ folder
 #
 # A test that should end by stopping at EBREAK or at an illegal instruction
@@ -14,6 +15,7 @@
 #
 # Flow for one test:  tests/asm/X.S --gcc--> X.elf --objcopy--> X.bin --od--> X.hex
 #                     then: vvp sim.vvp +hex=X.hex  --> X.log (last line: "RESULT: ...")
+# Everything a program prints (C programs) is in its .log file too.
 
 RISCV_PREFIX ?= riscv64-unknown-elf-
 CC      := $(RISCV_PREFIX)gcc
@@ -31,6 +33,7 @@ RTL     := $(wildcard rtl/*.v)
 TB      := sim/tb_riscv.v
 SIM     := $(BUILD)/sim.vvp
 
+# ---- our own assembly tests (tests/asm/) ----
 ALL_TESTS := $(sort $(basename $(notdir $(wildcard tests/asm/*.S))))
 T ?= $(ALL_TESTS)
 
@@ -50,43 +53,58 @@ RT_XFAIL := fence_i ma_data
 RT_ARCH  := -march=rv32i_zifencei -mabi=ilp32
 RT_INC   := -Itests/riscv-tests-env -I$(RT_DIR)/macros/scalar
 
-.PHONY: test riscv-tests rt-missing check wave dump clean
-.PRECIOUS: $(BUILD)/%.elf $(BUILD)/%.hex $(RT_BUILD)/%.elf
+# ---- C programs (tests/c/) ----
+# Each program is built twice: -O0 (no optimisation: everything goes through
+# the stack) and -O2 (optimised: values stay in registers, tighter code).
+# tests/c/crt0.S is the start-up code; -lgcc adds gcc's helper functions
+# (multiply and divide in software, since RV32I has no such instructions).
+C_BUILD := $(BUILD)/c
+C_NAMES := $(sort $(basename $(notdir $(wildcard tests/c/*.c))))
+C_ALL   := $(foreach p,$(C_NAMES),$(p)-O0 $(p)-O2)
+C ?= $(C_ALL)
+CFLAGS  := -ffreestanding -Wall -Wextra
+
+.PHONY: test riscv-tests c-tests rt-missing check wave dump clean
+.PRECIOUS: $(BUILD)/%.elf $(BUILD)/%.hex $(RT_BUILD)/%.elf $(C_BUILD)/%-O0.elf $(C_BUILD)/%-O2.elf
+
+# Print a PASS/FAIL table from the RESULT lines of the .log files.
+#   $(1) = table title, $(2) = folder with the logs, $(3) = tests,
+#   $(4) = tests that are expected to fail (not supported)
+define table
+@echo ""
+@printf "%-21s %s\n" "$(1)" "Result"
+@echo "--------------------- --------------------------------------------"
+@pass=0; fails=0; xfails=0; for t in $(3); do \
+    r=$$(grep '^RESULT:' $(2)/$$t.log | sed 's/^RESULT: //'); \
+    r=$${r:-NO RESULT (simulation crashed?)}; \
+    case " $(4) " in *" $$t "*) xf=1;; *) xf=0;; esac; \
+    case "$$r" in \
+      PASS*) pass=$$((pass+1));; \
+      *) if [ $$xf = 1 ]; then xfails=$$((xfails+1)); r="expected: not supported ($$r)"; \
+         else fails=$$((fails+1)); fi;; \
+    esac; \
+    printf "%-21s %s\n" "$$t" "$$r"; \
+done; \
+echo ""; \
+printf "%d passed, %d failed" $$pass $$fails; \
+if [ $$xfails -gt 0 ]; then printf ", %d expected failures (not supported)" $$xfails; fi; \
+echo " - $(words $(3)) tests"; \
+test $$fails -eq 0
+endef
 
 test: $(foreach t,$(T),$(BUILD)/$(t).log)
-	@echo ""
-	@echo "Test           Result"
-	@echo "-------------- --------------------------------------------"
-	@fails=0; for t in $(T); do \
-	    r=$$(grep '^RESULT:' $(BUILD)/$$t.log | sed 's/^RESULT: //'); \
-	    printf "%-14s %s\n" "$$t" "$${r:-NO RESULT (simulation crashed?)}"; \
-	    case "$$r" in PASS*) ;; *) fails=$$((fails+1));; esac; \
-	done; \
-	echo ""; echo "$$fails of $(words $(T)) tests failed"; \
-	test $$fails -eq 0
+	$(call table,Test,$(BUILD),$(T),)
 
 riscv-tests: $(if $(RT_ALL),,rt-missing) $(foreach t,$(RT),$(RT_BUILD)/$(t).log)
-	@echo ""
-	@echo "riscv-tests (rv32ui)  Result"
-	@echo "--------------------- --------------------------------------------"
-	@pass=0; fails=0; xfails=0; for t in $(RT); do \
-	    r=$$(grep '^RESULT:' $(RT_BUILD)/$$t.log | sed 's/^RESULT: //'); \
-	    r=$${r:-NO RESULT (simulation crashed?)}; \
-	    case " $(RT_XFAIL) " in *" $$t "*) xf=1;; *) xf=0;; esac; \
-	    case "$$r" in \
-	      PASS*) pass=$$((pass+1));; \
-	      *) if [ $$xf = 1 ]; then xfails=$$((xfails+1)); r="expected: not supported ($$r)"; \
-	         else fails=$$((fails+1)); fi;; \
-	    esac; \
-	    printf "%-21s %s\n" "$$t" "$$r"; \
-	done; \
-	echo ""; echo "$$pass passed, $$fails failed, $$xfails expected failures (not supported) - $(words $(RT)) tests"; \
-	test $$fails -eq 0
+	$(call table,riscv-tests (rv32ui),$(RT_BUILD),$(RT),$(RT_XFAIL))
+
+c-tests: $(foreach t,$(C),$(C_BUILD)/$(t).log)
+	$(call table,C program,$(C_BUILD),$(C),)
 
 rt-missing:
 	$(error riscv-tests not found. Run: git submodule update --init third_party/riscv-tests)
 
-check: test riscv-tests
+check: test riscv-tests c-tests
 
 # 1. Compile the Verilog once (rebuilt only when a .v file changes)
 $(SIM): $(RTL) $(TB) | $(BUILD)
@@ -99,6 +117,13 @@ $(BUILD)/%.elf: tests/asm/%.S tests/test.h tests/link.ld | $(BUILD)
 # 2b. Assemble + link one official riscv-test with our environment header
 $(RT_BUILD)/%.elf: $(RT_DIR)/rv32ui/%.S tests/riscv-tests-env/riscv_test.h tests/link.ld | $(RT_BUILD)
 	$(CC) $(RT_ARCH) $(LDFLAGS) $(RT_INC) -o $@ $<
+
+# 2c. Compile + link one C program (crt0.S first, so it starts at address 0)
+$(C_BUILD)/%-O0.elf: tests/c/%.c tests/c/crt0.S tests/link.ld | $(C_BUILD)
+	$(CC) $(ARCH) -O0 $(CFLAGS) $(LDFLAGS) -o $@ tests/c/crt0.S $< -lgcc
+
+$(C_BUILD)/%-O2.elf: tests/c/%.c tests/c/crt0.S tests/link.ld | $(C_BUILD)
+	$(CC) $(ARCH) -O2 $(CFLAGS) $(LDFLAGS) -o $@ tests/c/crt0.S $< -lgcc
 
 # 3. Turn it into a hex file ($readmemh format: one 32-bit word per line)
 #    od -t x4 reads 4 bytes at a time as one little-endian word, which matches
@@ -121,6 +146,10 @@ $(BUILD)/%.log: $(BUILD)/%.hex $(SIM) tests/asm/%.S
 $(RT_BUILD)/%.log: $(RT_BUILD)/%.hex $(SIM)
 	@vvp -n $(SIM) +hex=$< +timeout=100000 > $@ 2>&1
 
+# 4c. Run one C program (main's return value is the exit code: 0 = PASS)
+$(C_BUILD)/%.log: $(C_BUILD)/%.hex $(SIM)
+	@vvp -n $(SIM) +hex=$< +timeout=2000000 > $@ 2>&1
+
 wave: $(SIM) $(BUILD)/$(T).hex
 	$(if $(filter 1,$(words $(T))),,$(error wave needs exactly one test, e.g. make wave T=shift))
 	vvp -n $(SIM) +hex=$(BUILD)/$(T).hex $(call expect,$(T)) +vcd=$(BUILD)/$(T).vcd
@@ -129,7 +158,7 @@ wave: $(SIM) $(BUILD)/$(T).hex
 dump: $(BUILD)/$(T).hex
 	@cat $(BUILD)/$(T).dump
 
-$(BUILD) $(RT_BUILD):
+$(BUILD) $(RT_BUILD) $(C_BUILD):
 	mkdir -p $@
 
 clean:

@@ -23,6 +23,10 @@ module cpu (
     wire [2:0] ImmSrc;
     wire [3:0] ALUControl;
     
+    // Memory size: 2^MEM_ADDR_BITS bytes each for instruction and data memory
+    // (14 -> 16 KB, addresses 0x0000 - 0x3FFF).
+    localparam MEM_ADDR_BITS = 14;
+
     // Data Wires
     wire [31:0] ImmExt;
     wire [31:0] RD1, RD2;
@@ -65,7 +69,7 @@ module cpu (
         .pc_out(PC)
     );
 
-    instr_mem imem (
+    instr_mem #(.ADDR_BITS(MEM_ADDR_BITS)) imem (
         .addr(PC),
         .instruction(Instr)
     );
@@ -156,9 +160,16 @@ module cpu (
         .load_data(ReadData)
     );
 
-    data_mem dmem (
+    // Only addresses inside the RAM may change it. Stores to other addresses
+    // (e.g. 0xFFFFFFF8 / 0xFFFFFFFC, which the testbench uses as a console and a
+    // result mailbox) must not wrap around and overwrite the top of RAM,
+    // where the stack lives. Later, devices such as LEDs or a UART can be
+    // placed at such addresses ("memory-mapped I/O").
+    wire InRAM = (ALUResult[31:MEM_ADDR_BITS] == 0);
+
+    data_mem #(.ADDR_BITS(MEM_ADDR_BITS)) dmem (
         .clk(clk),
-        .we(MemWrite),
+        .we(MemWrite & InRAM),
         .be(ByteEn),
         .addr(ALUResult),
         .wdata(MemWData),

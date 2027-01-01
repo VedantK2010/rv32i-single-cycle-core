@@ -18,7 +18,11 @@ SECTIONS
 {
     . = 0x00000000;
     .text : { *(.text.init) *(.text*) }
-    .data : { *(.data*) *(.rodata*) *(.sdata*) *(.bss*) *(.sbss*) }
+    .data : { *(.data*) *(.rodata*) *(.srodata*) *(.sdata*) *(.bss*) *(.sbss*) *(COMMON) }
     _end = .;
     ASSERT(_end <= 0x4000, "Program is larger than the 16 KB memory")
+
+    /* C programs: the stack starts at the end of RAM and grows downwards
+       (tests/c/crt0.S sets sp to this). */
+    _stack_top = 0x4000;
 }
