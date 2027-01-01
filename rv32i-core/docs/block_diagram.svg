@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1210 600" width="1210" height="600" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#333"/>
+    </marker>
+    <marker id="arrow-ctl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2b6cb0"/>
+    </marker>
+    <style>
+      .box   { fill: #f7f7f7; stroke: #333; stroke-width: 1.5; }
+      .ctl   { fill: #ebf4ff; stroke: #2b6cb0; stroke-width: 1.5; }
+      .mem   { fill: #fdf6e3; stroke: #333; stroke-width: 1.5; }
+      .mux   { fill: #ffffff; stroke: #333; stroke-width: 1.5; }
+      .wire  { fill: none; stroke: #333; stroke-width: 1.5; }
+      .cwire { fill: none; stroke: #2b6cb0; stroke-width: 1.5; stroke-dasharray: 6 4; }
+      .title { font-size: 15px; font-weight: bold; }
+      .small { font-size: 11px; fill: #444; }
+      .lbl   { font-size: 11px; fill: #222; }
+      .clbl  { font-size: 11px; fill: #2b6cb0; }
+    </style>
+  </defs>
+
+  <!-- white background so the diagram is readable in dark mode too -->
+  <rect x="0" y="0" width="1210" height="600" fill="#ffffff"/>
+
+  <text x="20" y="24" class="title">RV32I single-cycle core: datapath</text>
+  <text x="20" y="42" class="small">Every instruction is fetched, decoded, executed and written back in one clock cycle.</text>
+
+  <!-- ===================== FETCH ===================== -->
+  <!-- PC -->
+  <rect x="40" y="270" width="70" height="60" class="box"/>
+  <text x="75" y="305" text-anchor="middle" font-weight="bold">PC</text>
+
+  <!-- PC -> instruction memory -->
+  <path d="M110 300 H150" class="wire" marker-end="url(#arrow)"/>
+
+  <!-- Instruction memory -->
+  <rect x="150" y="250" width="130" height="100" class="mem"/>
+  <text x="215" y="290" text-anchor="middle" font-weight="bold">Instruction</text>
+  <text x="215" y="306" text-anchor="middle" font-weight="bold">memory</text>
+  <text x="215" y="325" text-anchor="middle" class="small">16 KB</text>
+
+  <!-- Next PC select -->
+  <rect x="30" y="440" width="235" height="125" class="box"/>
+  <text x="147" y="462" text-anchor="middle" font-weight="bold">Next PC select</text>
+  <text x="42" y="484" class="lbl">PC + 4 (normal)</text>
+  <text x="42" y="502" class="lbl">PC + imm (taken branch, JAL)</text>
+  <text x="42" y="520" class="lbl">rs1 + imm, bit 0 cleared (JALR)</text>
+  <text x="42" y="538" class="lbl">PC, i.e. stay put (ECALL, EBREAK,</text>
+  <text x="42" y="554" class="lbl">illegal instruction: CPU stops)</text>
+  <path d="M75 440 V330" class="wire" marker-end="url(#arrow)"/>
+  <text x="82" y="395" class="lbl">next PC</text>
+
+  <!-- ===================== DECODE ===================== -->
+  <!-- instruction bus -->
+  <path d="M280 300 H310" class="wire"/>
+  <path d="M310 85 V425" class="wire"/>
+  <text x="284" y="292" class="lbl">instr</text>
+  <path d="M310 85 H340"  class="wire" marker-end="url(#arrow)"/>
+  <path d="M310 255 H350" class="wire" marker-end="url(#arrow)"/>
+  <path d="M310 295 H350" class="wire" marker-end="url(#arrow)"/>
+  <path d="M310 335 H350" class="wire" marker-end="url(#arrow)"/>
+  <path d="M310 425 H350" class="wire" marker-end="url(#arrow)"/>
+  <text x="318" y="250" class="lbl">rs1</text>
+  <text x="318" y="290" class="lbl">rs2</text>
+  <text x="318" y="330" class="lbl">rd</text>
+
+  <!-- Control unit -->
+  <rect x="340" y="55" width="180" height="70" class="ctl"/>
+  <text x="430" y="82" text-anchor="middle" font-weight="bold">Control unit</text>
+  <text x="430" y="100" text-anchor="middle" class="small">opcode, funct3, bit 30</text>
+  <text x="430" y="115" text-anchor="middle" class="small">→ control signals</text>
+  <path d="M520 90 H760" class="cwire" marker-end="url(#arrow-ctl)"/>
+  <text x="530" y="82" class="clbl">to every mux, the ALU, data memory and next PC select</text>
+
+  <!-- Register file -->
+  <rect x="350" y="230" width="150" height="140" class="box"/>
+  <text x="425" y="290" text-anchor="middle" font-weight="bold">Register file</text>
+  <text x="425" y="308" text-anchor="middle" class="small">32 × 32-bit</text>
+  <text x="425" y="324" text-anchor="middle" class="small">x0 is always 0</text>
+
+  <!-- Immediate generator -->
+  <rect x="350" y="400" width="150" height="50" class="box"/>
+  <text x="425" y="420" text-anchor="middle" font-weight="bold">Immediate</text>
+  <text x="425" y="436" text-anchor="middle" font-weight="bold">generator</text>
+
+  <!-- ===================== EXECUTE ===================== -->
+  <!-- SrcA mux: rs1 / PC / 0 -->
+  <polygon points="560,235 590,248 590,292 560,305" class="mux"/>
+  <path d="M500 255 H560" class="wire" marker-end="url(#arrow)"/>
+  <text x="508" y="250" class="lbl">rs1</text>
+  <path d="M535 275 H560" class="wire" marker-end="url(#arrow)"/>
+  <text x="513" y="279" class="lbl">PC</text>
+  <path d="M535 295 H560" class="wire" marker-end="url(#arrow)"/>
+  <text x="521" y="299" class="lbl">0</text>
+  <path d="M590 270 H620" class="wire" marker-end="url(#arrow)"/>
+
+  <!-- SrcB mux: rs2 / imm -->
+  <polygon points="560,318 590,330 590,360 560,372" class="mux"/>
+  <path d="M500 330 H560" class="wire" marker-end="url(#arrow)"/>
+  <text x="508" y="325" class="lbl">rs2</text>
+  <path d="M500 425 H540 V360 H560" class="wire" marker-end="url(#arrow)"/>
+  <text x="508" y="420" class="lbl">imm</text>
+  <path d="M590 345 H620" class="wire" marker-end="url(#arrow)"/>
+
+  <!-- ALU -->
+  <polygon points="620,230 700,262 700,338 620,370 620,318 638,300 620,282" class="box"/>
+  <text x="672" y="305" text-anchor="middle" font-weight="bold">ALU</text>
+
+  <!-- Branch comparator -->
+  <rect x="600" y="440" width="150" height="60" class="box"/>
+  <text x="675" y="463" text-anchor="middle" font-weight="bold">Branch comparator</text>
+  <text x="675" y="481" text-anchor="middle" class="small">rs1 vs rs2: =, &lt;, &lt; unsigned</text>
+  <path d="M640 415 V440" class="wire" marker-end="url(#arrow)"/>
+  <path d="M675 415 V440" class="wire" marker-end="url(#arrow)"/>
+  <path d="M710 415 V440" class="wire" marker-end="url(#arrow)"/>
+  <text x="631" y="411" class="lbl">rs1</text>
+  <text x="666" y="411" class="lbl">rs2</text>
+  <text x="693" y="411" class="lbl">funct3</text>
+  <path d="M600 480 H265" class="wire" marker-end="url(#arrow)"/>
+  <text x="440" y="474" class="lbl">branch taken?</text>
+
+  <!-- ===================== MEMORY ===================== -->
+  <!-- ALU result -> load/store unit -->
+  <path d="M700 300 H760" class="wire" marker-end="url(#arrow)"/>
+  <text x="706" y="293" class="lbl">address</text>
+
+  <!-- Load/store unit -->
+  <rect x="760" y="240" width="150" height="110" class="box"/>
+  <text x="835" y="272" text-anchor="middle" font-weight="bold">Load/store unit</text>
+  <text x="835" y="292" text-anchor="middle" class="small">byte / half / word</text>
+  <text x="835" y="308" text-anchor="middle" class="small">picks the byte lanes,</text>
+  <text x="835" y="324" text-anchor="middle" class="small">sign- or zero-extends</text>
+  <path d="M790 415 V350" class="wire" marker-end="url(#arrow)"/>
+  <text x="762" y="430" class="lbl">rs2 (store data), funct3</text>
+
+  <!-- Data memory -->
+  <rect x="960" y="240" width="130" height="110" class="mem"/>
+  <text x="1025" y="272" text-anchor="middle" font-weight="bold">Data memory</text>
+  <text x="1025" y="290" text-anchor="middle" class="small">16 KB RAM</text>
+  <text x="1025" y="308" text-anchor="middle" class="small">byte enables;</text>
+  <text x="1025" y="324" text-anchor="middle" class="small">writes only if the</text>
+  <text x="1025" y="340" text-anchor="middle" class="small">address is in RAM</text>
+  <path d="M910 270 H960" class="wire" marker-end="url(#arrow)"/>
+  <path d="M960 320 H910" class="wire" marker-end="url(#arrow)"/>
+  <text x="914" y="263" class="lbl">write</text>
+  <text x="916" y="314" class="lbl">read</text>
+
+  <!-- ===================== WRITE BACK ===================== -->
+  <!-- Result mux: ALU / load / PC+4 -->
+  <polygon points="1145,250 1175,265 1175,355 1145,370" class="mux"/>
+  <!-- ALU result over the top -->
+  <path d="M720 300 V215 H1125 V270 H1145" class="wire" marker-end="url(#arrow)"/>
+  <text x="900" y="209" class="lbl">ALU result</text>
+  <!-- load data around the bottom -->
+  <path d="M860 350 V390 H1132 V310 H1145" class="wire" marker-end="url(#arrow)"/>
+  <text x="960" y="384" class="lbl">load data</text>
+  <!-- PC + 4 -->
+  <path d="M1100 352 H1145" class="wire" marker-end="url(#arrow)"/>
+  <text x="1099" y="346" class="lbl">PC+4</text>
+
+  <!-- result back to the register file -->
+  <path d="M1175 310 H1195 V180 H470 V230" class="wire" marker-end="url(#arrow)"/>
+  <text x="780" y="174" class="lbl">result → register rd (ALU result, loaded value, or PC+4 for JAL/JALR)</text>
+
+  <!-- legend -->
+  <path d="M900 470 H940" class="wire"/>
+  <text x="948" y="474" class="lbl">data</text>
+  <path d="M900 492 H940" class="cwire"/>
+  <text x="948" y="496" class="clbl">control</text>
+  <rect x="900" y="506" width="22" height="14" class="mem"/>
+  <text x="930" y="518" class="lbl">memory</text>
+  <polygon points="900,530 914,536 914,550 900,556" class="mux"/>
+  <text x="930" y="548" class="lbl">multiplexer (picks one input)</text>
+</svg>

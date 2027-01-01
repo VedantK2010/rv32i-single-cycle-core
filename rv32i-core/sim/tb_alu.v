@@ -6,15 +6,13 @@ module tb_alu;
     reg  [31:0] b;
     reg  [3:0]  alu_ctrl;
     wire [31:0] result;
-    wire        zero;
 
     // Instantiate ALU
     alu uut (
         .a(a),
         .b(b),
         .alu_ctrl(alu_ctrl),
-        .result(result),
-        .zero(zero)
+        .result(result)
     );
 
     initial begin
@@ -33,11 +31,16 @@ module tb_alu;
         if (result !== 32'd12) $display("FAIL: SUB");
         else $display("PASS: SUB (20 - 8 = 12)");
 
-        // 3. Test Zero Flag (used for BEQ)
-        a = 32'd42; b = 32'd42; alu_ctrl = 4'b0001; // SUB
+        // 3. Test SRA (shift right arithmetic keeps the sign) and SLTU
+        a = -32'd16; b = 32'd2; alu_ctrl = 4'b1000;
         #10;
-        if (zero !== 1'b1) $display("FAIL: ZERO FLAG");
-        else $display("PASS: ZERO FLAG (42 - 42 = 0, zero flag is HIGH)");
+        if (result !== -32'd4) $display("FAIL: SRA");
+        else $display("PASS: SRA (-16 >>> 2 = -4)");
+
+        a = 32'd1; b = 32'hFFFF_FFFF; alu_ctrl = 4'b1001;
+        #10;
+        if (result !== 32'd1) $display("FAIL: SLTU");
+        else $display("PASS: SLTU (1 < 0xFFFFFFFF unsigned -> Result = 1)");
 
         // 4. Test AND
         a = 32'h0000_FFFF; b = 32'hFFFF_0000; alu_ctrl = 4'b0010;
