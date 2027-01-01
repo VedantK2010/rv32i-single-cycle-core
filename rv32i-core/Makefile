@@ -2,6 +2,9 @@
 #
 #   make test           build and run every test in tests/asm/, print a PASS/FAIL table
 #   make test T=shift   run only tests/asm/shift.S (T can also be a list: T="shift jump")
+#   make riscv-tests    run the official riscv-tests (rv32ui), print a PASS/FAIL table
+#   make riscv-tests RT="add lb"   run only some of them
+#   make check          both of the above
 #   make wave T=shift   run one test and open its waveform in GTKWave
 #   make dump T=shift   print the disassembly (the instructions) of one test
 #   make clean          delete the build/ folder
@@ -31,8 +34,24 @@ SIM     := $(BUILD)/sim.vvp
 ALL_TESTS := $(sort $(basename $(notdir $(wildcard tests/asm/*.S))))
 T ?= $(ALL_TESTS)
 
-.PHONY: test wave dump clean
-.PRECIOUS: $(BUILD)/%.elf $(BUILD)/%.hex
+# ---- official riscv-tests (git submodule in third_party/riscv-tests) ----
+# The test files are used unmodified. tests/riscv-tests-env/riscv_test.h is our
+# own small replacement for their "environment" (start-up and PASS/FAIL code).
+RT_DIR   := third_party/riscv-tests/isa
+RT_BUILD := $(BUILD)/rt
+# the list of rv32ui tests, read from the suite's own Makefrag
+RT_ALL   := $(shell sed -n 's/^\t\([a-z_ ]*[a-z_]\) *\\$$/\1/p' $(RT_DIR)/rv32ui/Makefrag 2>/dev/null)
+RT ?= $(RT_ALL)
+# Tests this core is known not to pass, and why (shown in the table):
+#   fence_i - needs FENCE.I (Zifencei extension), not supported
+#   ma_data - needs misaligned loads/stores, not supported
+RT_XFAIL := fence_i ma_data
+# rv32i_zifencei only so that the assembler accepts fence_i.S
+RT_ARCH  := -march=rv32i_zifencei -mabi=ilp32
+RT_INC   := -Itests/riscv-tests-env -I$(RT_DIR)/macros/scalar
+
+.PHONY: test riscv-tests rt-missing check wave dump clean
+.PRECIOUS: $(BUILD)/%.elf $(BUILD)/%.hex $(RT_BUILD)/%.elf
 
 test: $(foreach t,$(T),$(BUILD)/$(t).log)
 	@echo ""
@@ -46,6 +65,29 @@ test: $(foreach t,$(T),$(BUILD)/$(t).log)
 	echo ""; echo "$$fails of $(words $(T)) tests failed"; \
 	test $$fails -eq 0
 
+riscv-tests: $(if $(RT_ALL),,rt-missing) $(foreach t,$(RT),$(RT_BUILD)/$(t).log)
+	@echo ""
+	@echo "riscv-tests (rv32ui)  Result"
+	@echo "--------------------- --------------------------------------------"
+	@pass=0; fails=0; xfails=0; for t in $(RT); do \
+	    r=$$(grep '^RESULT:' $(RT_BUILD)/$$t.log | sed 's/^RESULT: //'); \
+	    r=$${r:-NO RESULT (simulation crashed?)}; \
+	    case " $(RT_XFAIL) " in *" $$t "*) xf=1;; *) xf=0;; esac; \
+	    case "$$r" in \
+	      PASS*) pass=$$((pass+1));; \
+	      *) if [ $$xf = 1 ]; then xfails=$$((xfails+1)); r="expected: not supported ($$r)"; \
+	         else fails=$$((fails+1)); fi;; \
+	    esac; \
+	    printf "%-21s %s\n" "$$t" "$$r"; \
+	done; \
+	echo ""; echo "$$pass passed, $$fails failed, $$xfails expected failures (not supported) - $(words $(RT)) tests"; \
+	test $$fails -eq 0
+
+rt-missing:
+	$(error riscv-tests not found. Run: git submodule update --init third_party/riscv-tests)
+
+check: test riscv-tests
+
 # 1. Compile the Verilog once (rebuilt only when a .v file changes)
 $(SIM): $(RTL) $(TB) | $(BUILD)
 	iverilog -o $@ $(TB) $(RTL)
@@ -53,6 +95,10 @@ $(SIM): $(RTL) $(TB) | $(BUILD)
 # 2. Assemble + link a test program
 $(BUILD)/%.elf: tests/asm/%.S tests/test.h tests/link.ld | $(BUILD)
 	$(CC) $(ARCH) $(LDFLAGS) -Itests -o $@ $<
+
+# 2b. Assemble + link one official riscv-test with our environment header
+$(RT_BUILD)/%.elf: $(RT_DIR)/rv32ui/%.S tests/riscv-tests-env/riscv_test.h tests/link.ld | $(RT_BUILD)
+	$(CC) $(RT_ARCH) $(LDFLAGS) $(RT_INC) -o $@ $<
 
 # 3. Turn it into a hex file ($readmemh format: one 32-bit word per line)
 #    od -t x4 reads 4 bytes at a time as one little-endian word, which matches
@@ -70,6 +116,11 @@ expect = $(addprefix +expect=,$(shell sed -n 's/^# *EXPECT: *\([A-Z]*\).*/\1/p' 
 $(BUILD)/%.log: $(BUILD)/%.hex $(SIM) tests/asm/%.S
 	@vvp -n $(SIM) +hex=$< $(call expect,$*) > $@ 2>&1
 
+# 4b. Run one official riscv-test (they end with ECALL: exit code 0 = PASS,
+#     otherwise the exit code is the number of the failing test case)
+$(RT_BUILD)/%.log: $(RT_BUILD)/%.hex $(SIM)
+	@vvp -n $(SIM) +hex=$< +timeout=100000 > $@ 2>&1
+
 wave: $(SIM) $(BUILD)/$(T).hex
 	$(if $(filter 1,$(words $(T))),,$(error wave needs exactly one test, e.g. make wave T=shift))
 	vvp -n $(SIM) +hex=$(BUILD)/$(T).hex $(call expect,$(T)) +vcd=$(BUILD)/$(T).vcd
@@ -78,7 +129,7 @@ wave: $(SIM) $(BUILD)/$(T).hex
 dump: $(BUILD)/$(T).hex
 	@cat $(BUILD)/$(T).dump
 
-$(BUILD):
+$(BUILD) $(RT_BUILD):
 	mkdir -p $@
 
 clean:

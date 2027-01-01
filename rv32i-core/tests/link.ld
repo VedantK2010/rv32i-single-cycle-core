@@ -6,8 +6,10 @@
  * loaded into BOTH instruction memory and data memory by the testbench, so
  * loads can read constants that live in the same file as the code.
  *
- * Memory is only 1 KB for now (addresses 0x000 - 0x3FF). The test macros load
- * values with "lw rd, %lo(label)(zero)", which needs every label below 0x800.
+ * Memory is 16 KB (addresses 0x0000 - 0x3FFF), set by ADDR_BITS in
+ * rtl/instr_mem.v and rtl/data_mem.v. Our own test macros (tests/test.h) load
+ * values with "lw rd, %lo(label)(zero)", which needs their labels below 0x800;
+ * our small tests easily fit.
  */
 OUTPUT_ARCH(riscv)
 ENTRY(_start)
@@ -18,5 +20,5 @@ SECTIONS
     .text : { *(.text.init) *(.text*) }
     .data : { *(.data*) *(.rodata*) *(.sdata*) *(.bss*) *(.sbss*) }
     _end = .;
-    ASSERT(_end <= 0x400, "Program is larger than the 1 KB memory")
+    ASSERT(_end <= 0x4000, "Program is larger than the 16 KB memory")
 }

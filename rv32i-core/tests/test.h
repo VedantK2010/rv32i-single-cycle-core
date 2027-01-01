@@ -9,12 +9,13 @@
  *   1 means "pass"). The testbench watches for this write and stops the run.
  *
  *   0xFFFFFFFC is -4, so "sw rX, -4(zero)" reaches it with a single store.
- *   That matters: it works even though LUI is broken today.
+ *   (When this harness was written LUI did not work yet, so this mattered.)
  *
  * WHY THE CHECKS ONLY USE ADDI, LW, BEQ AND JAL
- *   The test code runs on the core we are testing. If a check used BNE (which
- *   is broken today) the referee itself would give wrong answers. So the
- *   checking code only uses instructions that already work.
+ *   The test code runs on the core we are testing. If a check used an
+ *   instruction that is broken (BNE was, when this was written), the referee
+ *   itself would give wrong answers. So the checking code only uses the
+ *   simplest instructions, which were known to work.
  *
  * REGISTERS RESERVED BY THE MACROS: gp (x3) = current check number,
  *                                   t6 (x31) = expected value.
