@@ -5,7 +5,8 @@
 #   make riscv-tests    run the official riscv-tests (rv32ui), print a PASS/FAIL table
 #   make riscv-tests RT="add lb"   run only some of them
 #   make c-tests        compile the C programs in tests/c/ (at -O0 and -O2) and run them
-#   make check          all three of the above
+#   make unit           run the unit testbenches (one module at a time, sim/tb_*.v)
+#   make check          all four of the above
 #   make wave T=shift   run one assembly test and open its waveform in GTKWave
 #   make dump T=shift   print the disassembly (the instructions) of one assembly test
 #   make clean          delete the build/ folder
@@ -64,7 +65,15 @@ C_ALL   := $(foreach p,$(C_NAMES),$(p)-O0 $(p)-O2)
 C ?= $(C_ALL)
 CFLAGS  := -ffreestanding -Wall -Wextra
 
-.PHONY: test riscv-tests c-tests rt-missing check wave dump clean
+# ---- unit testbenches (sim/tb_<module>.v test rtl/<module>.v on its own) ----
+# They print "PASS: ..." / "FAIL: ..." lines; a testbench passes when it
+# printed at least one PASS and no FAIL. tb_cpu runs the small hand-made
+# program in software/program.hex on the whole CPU.
+UNIT_BUILD := $(BUILD)/unit
+UNIT_MODS  := alu control_unit data_mem imm_generator instr_mem pc register_file
+UNIT       := $(addprefix tb_,$(UNIT_MODS) cpu)
+
+.PHONY: test riscv-tests c-tests unit rt-missing check wave dump clean
 .PRECIOUS: $(BUILD)/%.elf $(BUILD)/%.hex $(RT_BUILD)/%.elf $(C_BUILD)/%-O0.elf $(C_BUILD)/%-O2.elf
 
 # Print a PASS/FAIL table from the RESULT lines of the .log files.
@@ -101,10 +110,13 @@ riscv-tests: $(if $(RT_ALL),,rt-missing) $(foreach t,$(RT),$(RT_BUILD)/$(t).log)
 c-tests: $(foreach t,$(C),$(C_BUILD)/$(t).log)
 	$(call table,C program,$(C_BUILD),$(C),)
 
+unit: $(foreach t,$(UNIT),$(UNIT_BUILD)/$(t).log)
+	$(call table,Unit testbench,$(UNIT_BUILD),$(UNIT),)
+
 rt-missing:
 	$(error riscv-tests not found. Run: git submodule update --init third_party/riscv-tests)
 
-check: test riscv-tests c-tests
+check: test riscv-tests c-tests unit
 
 # 1. Compile the Verilog once (rebuilt only when a .v file changes)
 $(SIM): $(RTL) $(TB) | $(BUILD)
@@ -150,6 +162,24 @@ $(RT_BUILD)/%.log: $(RT_BUILD)/%.hex $(SIM)
 $(C_BUILD)/%.log: $(C_BUILD)/%.hex $(SIM)
 	@vvp -n $(SIM) +hex=$< +timeout=2000000 > $@ 2>&1
 
+# 5. Unit testbenches: compile, run (inside build/unit, where their .vcd files
+#    go), then add a RESULT line from the PASS/FAIL lines they printed.
+define unit_result
+cd $(UNIT_BUILD) && vvp -n $(1).vvp > $(1).log 2>&1; \
+p=$$(grep -c '^PASS' $(1).log); f=$$(grep -c '^FAIL' $(1).log); \
+if [ $$f -eq 0 ] && [ $$p -gt 0 ]; then echo "RESULT: PASS ($$p checks)" >> $(1).log; \
+else echo "RESULT: FAIL ($$f of $$((p+f)) checks failed)" >> $(1).log; fi
+endef
+
+$(UNIT_BUILD)/tb_%.log: sim/tb_%.v rtl/%.v | $(UNIT_BUILD)
+	@iverilog -o $(UNIT_BUILD)/tb_$*.vvp $^
+	@$(call unit_result,tb_$*)
+
+$(UNIT_BUILD)/tb_cpu.log: sim/tb_cpu.v $(RTL) software/program.hex | $(UNIT_BUILD)
+	@mkdir -p $(UNIT_BUILD)/software && cp software/program.hex $(UNIT_BUILD)/software/
+	@iverilog -o $(UNIT_BUILD)/tb_cpu.vvp sim/tb_cpu.v $(RTL)
+	@$(call unit_result,tb_cpu)
+
 wave: $(SIM) $(BUILD)/$(T).hex
 	$(if $(filter 1,$(words $(T))),,$(error wave needs exactly one test, e.g. make wave T=shift))
 	vvp -n $(SIM) +hex=$(BUILD)/$(T).hex $(call expect,$(T)) +vcd=$(BUILD)/$(T).vcd
@@ -158,7 +188,7 @@ wave: $(SIM) $(BUILD)/$(T).hex
 dump: $(BUILD)/$(T).hex
 	@cat $(BUILD)/$(T).dump
 
-$(BUILD) $(RT_BUILD) $(C_BUILD):
+$(BUILD) $(RT_BUILD) $(C_BUILD) $(UNIT_BUILD):
 	mkdir -p $@
 
 clean:

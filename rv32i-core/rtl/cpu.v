@@ -14,7 +14,7 @@ module cpu (
     wire [31:0] Instr;
     
     // Control Signals
-    wire       RegWrite, ALUSrc, MemWrite, Branch, Jump, Zero, PCSrc;
+    wire       RegWrite, ALUSrc, MemWrite, Branch, Jump, PCSrc;
     wire       BranchTaken; // from branch_comp: 1 = branch condition is true
     wire       JumpReg;     // 1 = JALR (jump target = rs1 + imm, from the ALU)
     wire [1:0] ALUSrcA;     // ALU input A select: 00 = rs1, 01 = PC, 10 = zero
@@ -131,8 +131,7 @@ module cpu (
         .a(SrcA),
         .b(SrcB),
         .alu_ctrl(ALUControl),
-        .result(ALUResult),
-        .zero(Zero)          // no longer used for branches (see branch_comp)
+        .result(ALUResult)
     );
 
     // Branch comparator: compares rs1 and rs2 directly. funct3 picks

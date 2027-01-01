@@ -3,13 +3,10 @@ module alu (
     input  wire [31:0] b,
     input  wire [3:0]  alu_ctrl,
     
-    output reg  [31:0] result,
-    output wire        zero
+    output reg  [31:0] result
 );
 
-    // The Zero flag is 1 if the result is exactly 0.
-    // This is the magic behind RISC-V branches (like BEQ).
-    assign zero = (result == 32'd0);
+    // (Branches do not use the ALU: rtl/branch_comp.v compares rs1 and rs2.)
 
     always @(*) begin
         case (alu_ctrl)
